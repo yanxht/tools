@@ -7,6 +7,7 @@ A collection of granular AI tools for various local purposes. Each tool is self-
 | Tool | Direction | Description |
 |------|-----------|-------------|
 | [pdf_jpg](pdf_jpg/) | PDF → image | Convert PDF pages to JPG images using PyMuPDF |
+| [pdf_dewatermark](pdf_dewatermark/) | PDF → PDF | Remove overlay scanner watermarks by cropping to content, then pad to equal size with a white margin |
 | [ocr_vision](ocr_vision/) | scan → text | Scan (PDF/image) → clean Markdown — local (macOS Vision) + remote (MinerU) backends |
 | [text2audio](text2audio/) | text → audio | Render narrative text to audio — two independent backends (Azure Neural TTS, VoxCPM2) |
 | [text_clean](text_clean/) | text → text | Clean noisy text + infer speakers via DeepSeek |
