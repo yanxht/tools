@@ -3,6 +3,7 @@
 Usage:
     python -m pdf_dewatermark input.pdf                 # -> input_clean.pdf
     python -m pdf_dewatermark input.pdf -o out.pdf      # custom output
+    python -m pdf_dewatermark a.pdf b.pdf -o out.pdf    # concatenate in order
     python -m pdf_dewatermark input.pdf --margin 0.05   # wider white margin
     python -m pdf_dewatermark input.pdf --scale 0.55 -q 80  # small file
 """
@@ -17,14 +18,20 @@ from .dewatermark import dewatermark_pdf
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(
         prog="pdf_dewatermark",
-        description="Crop overlay watermarks from a scanned PDF and re-emit a "
-        "clean, uniform-size PDF (content kept intact, white margin added).",
+        description="Crop overlay watermarks from one or more scanned PDFs and "
+        "re-emit a clean, uniform-size PDF (content kept, white margin added). "
+        "Multiple inputs are concatenated in order.",
     )
-    p.add_argument("pdf", type=Path, help="Input PDF file")
+    p.add_argument("pdf", type=Path, nargs="+",
+                   help="Input PDF file(s); pages are concatenated in order")
     p.add_argument("-o", "--output", type=Path, default=None,
-                   help="Output PDF (default: <input>_clean.pdf)")
+                   help="Output PDF (default: <first_input>_clean.pdf)")
+    p.add_argument("--width", type=int, default=3000,
+                   help="Normalize each content crop to ~this pixel width; keeps "
+                        "mixed-scale inputs consistent (default 3000)")
     p.add_argument("--dpi", type=int, default=300,
-                   help="Render resolution for extracted content (default 300)")
+                   help="Nominal resolution for the physical page size "
+                        "(default 300)")
     p.add_argument("-q", "--quality", type=int, default=76,
                    help="JPEG quality 1-100 (default 76)")
     p.add_argument("--scale", type=float, default=1.0,
@@ -40,6 +47,7 @@ def main(argv=None) -> int:
     out = dewatermark_pdf(
         args.pdf,
         output_path=args.output,
+        width=args.width,
         dpi=args.dpi,
         quality=args.quality,
         scale=args.scale,
