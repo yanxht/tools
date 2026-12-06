@@ -14,6 +14,12 @@ A collection of granular AI tools for various local purposes. Each tool is self-
 | [audio2text](audio2text/) | audio → text | Transcribe audio with speaker diarization via Azure Speech |
 | [watermark_remove](watermark_remove/) | image → image | Locate & remove watermarks via DeepSeek Vision + OpenCV inpainting |
 
+## Workflow guides
+
+- [Douyin targeted video download](douyin/WORKFLOW.md) — a macOS, local-first
+  guide using the existing `magpie_douyin` project and a signed-in app session.
+  This is a workflow guide, not a standalone tool.
+
 ## Pipeline composition
 
 The text/audio tools compose into a full bidirectional pipeline:
