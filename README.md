@@ -13,6 +13,7 @@ A collection of granular AI tools for various local purposes. Each tool is self-
 | [text_clean](text_clean/) | text → text | Clean noisy text + infer speakers via DeepSeek |
 | [audio2text](audio2text/) | audio → text | Transcribe audio with speaker diarization via Azure Speech |
 | [watermark_remove](watermark_remove/) | image → image | Locate & remove watermarks via DeepSeek Vision + OpenCV inpainting |
+| [photo_curator](photo_curator/) | Photos → plan | Event-scoped photo/video dedup: cluster near-duplicates, rank, keep 2–3, read-only HTML review |
 
 ## Workflow guides
 

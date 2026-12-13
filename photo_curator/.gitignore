@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+report/
+outputs/
+swift/photokit-bridge/.build/
+.DS_Store

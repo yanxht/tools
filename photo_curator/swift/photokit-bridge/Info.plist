@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>local.photobuddy.photokit-bridge</string>
+  <key>CFBundleName</key>
+  <string>photokit-bridge</string>
+  <key>CFBundleExecutable</key>
+  <string>photokit-bridge</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>NSPhotoLibraryUsageDescription</key>
+  <string>PhotoBuddy reads your photo library locally to organize and deduplicate photos. Nothing leaves this Mac.</string>
+  <key>NSPhotoLibraryAddUsageDescription</key>
+  <string>PhotoBuddy manages albums and Recently Deleted locally.</string>
+</dict>
+</plist>
