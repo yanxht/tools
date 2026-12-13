@@ -13,6 +13,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from .apply import apply_plan, print_result, undo_manifest
 from .cluster import add_signatures, cluster_assets
 from .config import KEEP_PHOTOS, KEEP_VIDEOS, VERSION
 from .db import PhotosDB, PhotosDBError
@@ -22,6 +23,7 @@ from .report import write_report
 from .scope import parse_range
 from .score import score_assets
 from .select import assign_decisions, summarize
+from .vision import score_images
 
 
 def _date(s: str) -> datetime:
@@ -115,7 +117,11 @@ def _analyze(args) -> int:
 
     for a in event.assets:
         add_signatures(a)
-    score_assets(event.assets)
+    vision_scores = {}
+    if args.vision != "off":
+        paths = [a.image_path for a in event.assets if a.image_path]
+        vision_scores = score_images(paths)
+    score_assets(event.assets, vision_scores)
     clusters = cluster_assets(event.assets)
     assign_decisions(
         event.assets,
@@ -155,6 +161,37 @@ def _analyze(args) -> int:
     return 0
 
 
+def _apply(args) -> int:
+    result = apply_plan(
+        args.plan,
+        mode=args.mode,
+        name=args.name,
+        yes=args.yes,
+        library=args.library,
+    )
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print_result(result)
+    return 0
+
+
+def _undo(args) -> int:
+    result = undo_manifest(args.manifest, yes=args.yes)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        if result.get("dry_run"):
+            print(f"Dry run: would delete album \"{result['album']}\" (photos are not deleted). Add --yes.")
+        elif result.get("programmatic") is False:
+            print(result["undo"])
+        else:
+            print(f"Removed album \"{result.get('album')}\". Photos remain in the library.")
+            if result.get("manifest"):
+                print(f"  manifest: {result['manifest']}")
+    return 0
+
+
 def _stats(args) -> int:
     with PhotosDB(args.library) as db:
         print(json.dumps(db.stats(), indent=2))
@@ -184,9 +221,24 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--out", default="report", help="output directory (default ./report)")
     a.add_argument("--cache", default=None, help="thumbnail cache directory")
     a.add_argument("--renderer", choices=["auto", "bridge", "applescript", "derivatives", "none"], default="auto")
+    a.add_argument("--vision", choices=["auto", "off"], default="auto", help="local Vision face/eye/smile scoring")
     a.add_argument("--max-assets", type=int, default=400)
     a.add_argument("--json", action="store_true")
     a.set_defaults(func=_analyze)
+
+    ap = sub.add_parser("apply", help="apply a plan (album by default)")
+    ap.add_argument("--plan", required=True)
+    ap.add_argument("--mode", choices=["album", "delete"], default="album")
+    ap.add_argument("--name", default=None, help="album name (album mode)")
+    ap.add_argument("--yes", action="store_true", help="actually perform the action")
+    ap.add_argument("--json", action="store_true")
+    ap.set_defaults(func=_apply)
+
+    un = sub.add_parser("undo", help="undo an album-mode apply")
+    un.add_argument("--manifest", required=True)
+    un.add_argument("--yes", action="store_true")
+    un.add_argument("--json", action="store_true")
+    un.set_defaults(func=_undo)
 
     s = sub.add_parser("stats", help="library totals")
     s.set_defaults(func=_stats)
@@ -198,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except (PhotosDBError, ValueError) as exc:
+    except (PhotosDBError, ValueError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:

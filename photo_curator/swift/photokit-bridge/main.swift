@@ -204,11 +204,50 @@ func render(id: String, size: Int, out path: String) {
     JSONOut.print(["ok": true, "id": id, "path": path, "width": w, "height": h, "kind": "photo"])
 }
 
+func readIDs(_ path: String) -> [String] {
+    guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return [] }
+    return text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+}
+
+func mutate(action: String, name: String?, ids: [String]) {
+    let result = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+    var assets: [PHAsset] = []
+    result.enumerateObjects { a, _, _ in assets.append(a) }
+    guard !assets.isEmpty else {
+        JSONOut.print(["ok": false, "error": "no matching assets", "requested": ids.count])
+        exit(3)
+    }
+    var failure: Error?
+    let sem = DispatchSemaphore(value: 0)
+    PHPhotoLibrary.shared().performChanges({
+        switch action {
+        case "delete":
+            PHAssetChangeRequest.deleteAssets(assets as NSArray)
+        case "album":
+            let req = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(
+                withTitle: name ?? "PhotoBuddy Trash"
+            )
+            req.addAssets(assets as NSArray)
+        default:
+            break
+        }
+    }) { success, err in
+        failure = err
+        sem.signal()
+    }
+    sem.wait()
+    if let failure {
+        JSONOut.print(["ok": false, "error": failure.localizedDescription, "requested": ids.count])
+        exit(8)
+    }
+    JSONOut.print(["ok": true, "action": action, "applied": assets.count, "requested": ids.count])
+}
+
 // MARK: - main
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard let cmd = args.first else {
-    FileHandle.standardError.write(Data("usage: photokit-bridge count|enumerate|render|auth\n".utf8))
+    FileHandle.standardError.write(Data("usage: photokit-bridge count|enumerate|render|mutate|auth\n".utf8))
     exit(1)
 }
 
@@ -257,6 +296,12 @@ case "render":
         exit(1)
     }
     render(id: id, size: Int(opts["--size"] ?? "1024") ?? 1024, out: out)
+case "mutate":
+    guard let action = opts["--action"], let idsFile = opts["--ids-file"] else {
+        FileHandle.standardError.write(Data("mutate requires --action and --ids-file\n".utf8))
+        exit(1)
+    }
+    mutate(action: action, name: opts["--name"], ids: readIDs(idsFile))
 default:
     FileHandle.standardError.write(Data("unknown command: \(cmd)\n".utf8))
     exit(1)

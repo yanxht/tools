@@ -26,6 +26,33 @@ def _applescript_quote(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
+def find_bridge() -> Path | None:
+    env = os.environ.get("PHOTOKIT_BRIDGE")
+    root = Path(__file__).resolve().parent.parent
+    candidates = [
+        Path(env) if env else None,
+        root / "swift" / "photokit-bridge" / ".build" / "photokit-bridge",
+        Path.home() / ".local" / "bin" / "photokit-bridge",
+    ]
+    for c in candidates:
+        if c and c.exists() and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+def bridge_status(bridge: Path | None) -> str | None:
+    if not bridge:
+        return None
+    try:
+        out = subprocess.run(
+            [str(bridge), "auth"], check=False, capture_output=True, text=True, timeout=45
+        )
+        data = json.loads(out.stdout or "{}")
+        return data.get("status")
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class Renderer:
     """Produce a normalized 1024px JPEG for each asset.
 
@@ -106,17 +133,7 @@ class Renderer:
     # ---------- bridge ----------
 
     def _find_bridge(self) -> Path | None:
-        env = os.environ.get("PHOTOKIT_BRIDGE")
-        root = Path(__file__).resolve().parent.parent
-        candidates = [
-            Path(env) if env else None,
-            root / "swift" / "photokit-bridge" / ".build" / "photokit-bridge",
-            Path.home() / ".local" / "bin" / "photokit-bridge",
-        ]
-        for c in candidates:
-            if c and c.exists() and os.access(c, os.X_OK):
-                return c
-        return None
+        return find_bridge()
 
     def _bridge_available(self) -> bool:
         if self._bridge_ok is not None:

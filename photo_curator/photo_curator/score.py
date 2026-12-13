@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 from PIL import Image, ImageOps
 
@@ -48,11 +50,19 @@ def _exposure(img: Image.Image) -> tuple[float, float]:
     return exposure, contrast
 
 
-def score_assets(assets: list[Asset]) -> None:
+def score_assets(assets: list[Asset], vision_scores: dict[str, dict] | None = None) -> None:
     """Fill asset.score / asset.breakdown for every analyzed asset."""
     analyzed = [a for a in assets if a.analyzed and a.image_path]
     if not analyzed:
         return
+    vision_scores = vision_scores or {}
+    for asset in analyzed:
+        v = vision_scores.get(str(Path(asset.image_path).resolve())) if asset.image_path else None
+        if v:
+            asset.face_count = int(v.get("faces", 0))
+            asset.face_quality = float(v.get("face_quality", 0.0))
+            asset.smile = float(v.get("smile", 0.0))
+            asset.eyes_open = float(v.get("eyes_open", 0.0))
 
     raw_sharp: list[float] = []
     raw_exposure: list[float] = []
@@ -88,18 +98,25 @@ def score_assets(assets: list[Asset]) -> None:
             "resolution": round(resolution, 4),
             "face": round(face[i], 4),
         }
+        face_bonus = 0.0
+        if asset.face_count > 0:
+            quality = 0.6 * asset.face_quality + 0.2 * asset.eyes_open + 0.2 * asset.smile
+            face_bonus = 0.15 * max(0.0, min(1.0, quality))
+            breakdown["face_quality"] = round(asset.face_quality, 4)
+            breakdown["eyes_open"] = round(asset.eyes_open, 4)
+            breakdown["smile"] = round(asset.smile, 4)
         score = (
-            0.25 * breakdown["apple"]
-            + 0.30 * breakdown["sharpness"]
-            + 0.12 * breakdown["exposure"]
-            + 0.08 * breakdown["contrast"]
-            + 0.08 * breakdown["resolution"]
-            + 0.12 * breakdown["face"]
+            0.24 * breakdown["apple"]
+            + 0.28 * breakdown["sharpness"]
+            + 0.10 * breakdown["exposure"]
+            + 0.06 * breakdown["contrast"]
+            + 0.06 * breakdown["resolution"]
+            + 0.06 * breakdown["face"]
+            + face_bonus
             + 0.05  # baseline so a flat image is not zeroed
         )
         if asset.kind == "video":
-            # Prefer longer, higher-resolution clips slightly; a dedicated
-            # stability/audio model lands in v0.2.
-            score += 0.05 * min(1.0, resolution)
+            # Prefer higher-resolution clips slightly; stability/audio lands next.
+            score += 0.03 * min(1.0, resolution)
         asset.score = round(min(1.0, score), 4)
         asset.breakdown = breakdown

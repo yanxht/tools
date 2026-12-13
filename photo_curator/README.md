@@ -5,12 +5,15 @@ event ("yesterday", "2026-08-09", "last saturday"), and it:
 
 1. proposes the event(s) in that window,
 2. clusters near-duplicate shots,
-3. scores each candidate (Apple's aesthetic scores + sharpness, exposure, faces),
+3. scores each candidate (Apple's aesthetic scores + sharpness, exposure,
+   local Vision face quality/eyes/smile),
 4. selects up to N photos and M videos with a diversity bias,
-5. writes a **read-only** HTML review report + machine-readable plan.
+5. writes an HTML review report + machine-readable plan,
+6. applies the plan safely: a dated album by default, Recently Deleted only
+   with explicit consent.
 
-> Status: v0.1 — read-only. Nothing is deleted, and no media leaves the Mac.
-> The apply/undo step (PhotoKit `deleteAssets` → Recently Deleted) lands in v0.2.
+> Status: v0.2 — analysis is read-only; `apply` is explicit and reversible in
+> album mode. No media leaves the Mac.
 
 ## Why
 
@@ -24,7 +27,7 @@ instead of 40.
 - macOS with a Photos library (tested on macOS 27 / M5)
 - Python 3.11+
 - `ffmpeg` for video poster frames (`brew install ffmpeg`)
-- Optional: Swift toolchain for the PhotoKit bridge (see below)
+- Optional: Swift toolchain for the PhotoKit bridge and Vision scorer
 
 ## Install
 
@@ -47,13 +50,18 @@ python -m photo_curator events --text "yesterday"
 # Analyze the first event in that window
 python -m photo_curator analyze --text "yesterday" --event 0 --keep 3 --out report/
 
+# Review report/index.html, edit choices if needed, then:
+python -m photo_curator apply --plan report/plan.json            # dry run
+python -m photo_curator apply --plan report/plan.json --yes      # move to a dated album
+python -m photo_curator undo --manifest report/applied-*.json --yes
+
 # Explicit range, 30-minute event gap
 python -m photo_curator analyze --from 2026-08-09 --to 2026-08-10 --gap 30 --event 0
 ```
 
 Open `report/index.html` in a browser. Uncheck a card (or click its image) to
 trash it; keep it checked to keep it. **Export plan JSON** saves
-`plan-edited.json`. `report/plan.json` is the generated default plan.
+`plan-edited.json`; pass that file to `apply`.
 
 Supported `--text` windows: `today`, `yesterday`, `last night`, `last N days`,
 `this week`, `last week`, `weekend`, `last saturday`, `2026-12-12`,
@@ -67,13 +75,54 @@ Supported `--text` windows: `today`, `yesterday`, `last night`, `last N days`,
 | Events | Splits on time gaps (default 20 min) and GPS jumps (> 1 km) |
 | Render | Normalizes a 1024 px JPEG of the **current** version (edits applied) |
 | Cluster | pHash + dHash + average-color similarity within a 10-min window (strong similarity merges outside it) |
-| Score | 0.25 Apple aesthetic/curation + 0.30 sharpness + 0.12 exposure + 0.12 face area + rest |
+| Score | Apple aesthetic/curation 0.24 + sharpness 0.28 + exposure 0.10 + contrast 0.06 + resolution 0.06 + face area 0.06 + baseline 0.05 + up to 0.15 face-quality bonus |
 | Select | Greedy MMR across clusters: keep up to `--keep` photos and `--keep-videos` videos |
 | Report | Static HTML + `plan.json`; no server, no CDN, no network |
+| Apply | Re-checks safety flags, then moves to an album (default) or Recently Deleted (`--mode delete`) |
 
 Protected by default (never proposed for trash): **favorites**, **edited**
-assets, and anything that could not be rendered. A protected asset still counts
-toward the quota, so "keep 3" means 3 total keepers per event.
+assets, **hidden**, **screenshots**, and anything that could not be rendered.
+`apply` re-checks these flags against the database and skips anything unsafe.
+
+A protected asset still counts toward the quota, so "keep 3" means 3 total
+keepers per event. If you have more favorites than the quota, all favorites are
+kept and the rest are proposed for trash.
+
+## Apply & undo
+
+- **Album mode (default, safe).** `apply --yes` creates
+  `PhotoBuddy Trash YYYY-MM-DD HHMMSS` and adds the rejected assets. Photos are
+  **not deleted**. `undo --manifest ... --yes` deletes the album; the photos
+  remain in the library.
+- **Delete mode (explicit).** `apply --mode delete --yes` moves assets to
+  **Recently Deleted** via PhotoKit. Requires Photos access for the terminal
+  host; otherwise the command refuses. PhotoKit cannot restore them
+  programmatically — use Photos → Recently Deleted within 30 days.
+
+Every apply writes `applied-<timestamp>.json` next to the plan with the mode,
+IDs, album, skip reasons, and counts. Keep it until you are sure.
+
+## Vision scoring
+
+`--vision auto` (default) runs a local Swift Vision/CoreImage scorer over the
+rendered thumbnails: face count, face capture quality, eyes-open ratio, and
+smile ratio. It adds up to 0.15 to the score. No image leaves the Mac. Use
+`--vision off` to disable it.
+
+Build it once:
+
+```bash
+cd swift/vision-score
+mkdir -p .build
+swiftc -O -swift-version 5 main.swift -o .build/vision-score \
+  -framework Vision -framework CoreImage -framework ImageIO
+```
+
+Verify:
+
+```bash
+./.build/vision-score --path /path/to/image.jpg
+```
 
 ## Rendering backends
 
@@ -102,20 +151,23 @@ Then verify:
 
 ```bash
 ./.build/photokit-bridge count
+./.build/photokit-bridge auth
 ```
 
 If it prints `"status": "denied"`, grant Photos access to your terminal (or
 VS Code) in System Settings, or keep using AppleScript. In `auto` mode the tool
-falls back automatically.
+falls back automatically. Delete mode always requires the bridge.
 
 Exports are cached in `~/Library/Caches/photobuddy/thumbs/<uuid>.jpg`, keyed by
 the asset's adjustment timestamp. Re-running an analyzed event takes < 1 s.
 
-## Limitations (v0.1)
+## Limitations (v0.2)
 
-- Read-only: no deletion, no album writes, no undo (that is v0.2).
-- Hidden assets excluded (`--include-hidden` exists but is not the Vault flow).
-- No Vision face/smile/eye scoring yet; face area comes from Apple's metadata.
+- Album mode is the safe default; delete mode is untested on this machine
+  because Photos access is denied for the terminal host.
+- Hidden assets are excluded by default (`--include-hidden` exists but is not
+  the Vault flow).
+- No MCP server yet; the CLI is the agent interface.
 - Event segmentation is time/GPS only; it does not understand "orchestra
   performance" semantically.
 - One event at a time; default cap 400 assets (`--max-assets`).
@@ -125,10 +177,10 @@ the asset's adjustment timestamp. Re-running an analyzed event takes < 1 s.
 
 ## Privacy
 
-- The database is opened read-only (`mode=ro`). No writes.
+- The database is opened read-only (`mode=ro`). No writes to `Photos.sqlite`.
 - No network calls are made by this tool. Cloud LLM use is not implemented.
-- `report/` and the cache contain personal thumbnails. Keep them local; both are
-  git-ignored.
+- `report/`, the cache, and manifests contain personal data. Keep them local;
+  `report/` and the cache are git-ignored.
 - The public repository contains code only — never a catalog, thumbnails,
   filenames, or plans.
 
@@ -136,15 +188,17 @@ the asset's adjustment timestamp. Re-running an analyzed event takes < 1 s.
 
 ```text
 photo_curator/
-├── photo_curator/       # CLI, db, events, cluster, score, select, report
-├── swift/photokit-bridge/  # PhotoKit CLI (enumerate/render/count)
-├── tests/               # synthetic fixtures only
+├── photo_curator/          # CLI, db, events, cluster, score, select, report, apply
+├── swift/photokit-bridge/  # PhotoKit CLI (count/enumerate/render/mutate)
+├── swift/vision-score/     # local Vision face/eye/smile scorer
+├── tests/                  # synthetic fixtures only
 └── requirements.txt
 ```
 
 ## Roadmap
 
-- **v0.2** — apply/undo via PhotoKit, Vision face/eye/smile scoring, video
-  stability, MCP tools.
-- **v0.3** — shared catalog + Vault (hidden media) engine; see the PhotoBuddy
+- **v0.2 (done)** — safe apply/undo (album + Recently Deleted), local Vision
+  face/eye/smile scoring.
+- **v0.3** — video stability/audio scoring, MCP tools, calibration harness.
+- **v0.4** — shared catalog + Vault (hidden media) engine; see the PhotoBuddy
   design book in the private Obsidian vault.

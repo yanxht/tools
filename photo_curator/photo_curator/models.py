@@ -32,6 +32,10 @@ class Asset:
     dhash: int | None = None
     color: tuple[float, float, float] | None = None
     analyzed: bool = False
+    face_count: int = 0
+    face_quality: float = 0.0
+    smile: float = 0.0
+    eyes_open: float = 0.0
 
     score: float = 0.0
     breakdown: dict[str, float] = field(default_factory=dict)

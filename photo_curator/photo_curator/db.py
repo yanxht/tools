@@ -133,6 +133,30 @@ class PhotosDB:
             )
         return out
 
+
+    def flags(self, uuids: list[str]) -> dict[str, dict]:
+        """Return safety flags for the given asset UUIDs."""
+        out: dict[str, dict] = {}
+        for start in range(0, len(uuids), 400):
+            chunk = uuids[start : start + 400]
+            marks = ",".join("?" * len(chunk))
+            rows = self.conn.execute(
+                f"""SELECT ZUUID, ZFAVORITE, ZADJUSTMENTSSTATE, ZHIDDEN,
+                           ZISDETECTEDSCREENSHOT, ZTRASHEDSTATE
+                      FROM ZASSET WHERE ZUUID IN ({marks})""",
+                chunk,
+            ).fetchall()
+            for r in rows:
+                out[r["ZUUID"]] = {
+                    "exists": True,
+                    "favorite": bool(r["ZFAVORITE"]),
+                    "edited": bool(r["ZADJUSTMENTSSTATE"]),
+                    "hidden": bool(r["ZHIDDEN"]),
+                    "screenshot": bool(r["ZISDETECTEDSCREENSHOT"]),
+                    "trashed": bool(r["ZTRASHEDSTATE"]),
+                }
+        return out
+
     def stats(self) -> dict:
         def one(sql: str):
             return self.conn.execute(sql).fetchone()[0]
