@@ -154,6 +154,10 @@ Then verify:
 ./.build/photokit-bridge auth
 ```
 
+Bridge commands: `count`, `enumerate`, `render`, `render-batch`, `mutate`, `auth`.
+`render-batch --ids-file ids.txt --out-dir DIR --size 512` is the incremental
+path used by the private Vault engine to pull hidden previews from iCloud.
+
 If it prints `"status": "denied"`, grant Photos access to your terminal (or
 VS Code) in System Settings, or keep using AppleScript. In `auto` mode the tool
 falls back automatically. Delete mode always requires the bridge.

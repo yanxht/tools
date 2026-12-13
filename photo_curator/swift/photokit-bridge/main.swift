@@ -115,18 +115,20 @@ func findAsset(_ id: String) -> PHAsset? {
     return nil
 }
 
-func writeJPEG(_ cg: CGImage, to path: String) {
+@discardableResult
+func writeJPEG(_ cg: CGImage, to path: String) -> Bool {
     let url = URL(fileURLWithPath: path)
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
         FileHandle.standardError.write(Data("cannot create output: \(path)\n".utf8))
-        exit(5)
+        return false
     }
     CGImageDestinationAddImage(dest, cg, [kCGImageDestinationLossyCompressionQuality: 0.86] as CFDictionary)
     if !CGImageDestinationFinalize(dest) {
         FileHandle.standardError.write(Data("failed to write: \(path)\n".utf8))
-        exit(6)
+        return false
     }
+    return true
 }
 
 func downsampledJPEG(_ data: Data, maxSize: Int, to path: String) -> (Int, Int)? {
@@ -137,7 +139,7 @@ func downsampledJPEG(_ data: Data, maxSize: Int, to path: String) -> (Int, Int)?
         kCGImageSourceCreateThumbnailWithTransform: true
     ]
     guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
-    writeJPEG(cg, to: path)
+    guard writeJPEG(cg, to: path) else { return nil }
     return (cg.width, cg.height)
 }
 
@@ -163,19 +165,13 @@ func videoFrame(_ asset: PHAsset, size: Int) -> CGImage? {
     return try? gen.copyCGImage(at: CMTime(seconds: seconds, preferredTimescale: 600), actualTime: nil)
 }
 
-func render(id: String, size: Int, out path: String) {
-    guard let asset = findAsset(id) else {
-        FileHandle.standardError.write(Data("asset not found: \(id)\n".utf8))
-        exit(3)
-    }
+func renderAsset(_ asset: PHAsset, size: Int, to path: String) -> (Bool, String?, Int, Int, String) {
     if asset.mediaType == .video {
         guard let cg = videoFrame(asset, size: size) else {
-            FileHandle.standardError.write(Data("no video frame for \(id)\n".utf8))
-            exit(4)
+            return (false, "no video frame", 0, 0, "video")
         }
-        writeJPEG(cg, to: path)
-        JSONOut.print(["ok": true, "id": id, "path": path, "width": cg.width, "height": cg.height, "kind": "video"])
-        return
+        guard writeJPEG(cg, to: path) else { return (false, "write failed", 0, 0, "video") }
+        return (true, nil, cg.width, cg.height, "video")
     }
     let opts = PHImageRequestOptions()
     opts.deliveryMode = .highQualityFormat
@@ -184,11 +180,10 @@ func render(id: String, size: Int, out path: String) {
     opts.isSynchronous = false
     let sem = DispatchSemaphore(value: 0)
     var data: Data?
-    var failed = false
+    var failure: String?
     PHImageManager.default().requestImageDataAndOrientation(for: asset, options: opts) { d, uti, orientation, info in
         if let err = info?[PHImageErrorKey] as? Error {
-            FileHandle.standardError.write(Data("render error: \(err)\n".utf8))
-            failed = true
+            failure = err.localizedDescription
             sem.signal()
             return
         }
@@ -197,11 +192,46 @@ func render(id: String, size: Int, out path: String) {
         sem.signal()
     }
     _ = sem.wait(timeout: .now() + 180)
-    guard !failed, let data, let (w, h) = downsampledJPEG(data, maxSize: size, to: path) else {
-        FileHandle.standardError.write(Data("no image for \(id)\n".utf8))
+    guard failure == nil, let data, let (w, h) = downsampledJPEG(data, maxSize: size, to: path) else {
+        return (false, failure ?? "no image", 0, 0, "photo")
+    }
+    return (true, nil, w, h, "photo")
+}
+
+func render(id: String, size: Int, out path: String) {
+    guard let asset = findAsset(id) else {
+        FileHandle.standardError.write(Data("asset not found: \(id)\n".utf8))
+        exit(3)
+    }
+    let (ok, err, w, h, kind) = renderAsset(asset, size: size, to: path)
+    guard ok else {
+        FileHandle.standardError.write(Data("render failed for \(id): \(err ?? "unknown")\n".utf8))
         exit(4)
     }
-    JSONOut.print(["ok": true, "id": id, "path": path, "width": w, "height": h, "kind": "photo"])
+    JSONOut.print(["ok": true, "id": id, "path": path, "width": w, "height": h, "kind": kind])
+}
+
+func renderBatch(ids: [String], outDir: String, size: Int) {
+    try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+    var applied = 0
+    var errors: [[String: Any]] = []
+    for (i, id) in ids.enumerated() {
+        guard let asset = findAsset(id) else {
+            errors.append(["id": id, "error": "not found"])
+            continue
+        }
+        let uuid = asset.localIdentifier.split(separator: "/").first.map(String.init) ?? id
+        let path = (outDir as NSString).appendingPathComponent("\(uuid).jpg")
+        let (ok, err, _, _, _) = renderAsset(asset, size: size, to: path)
+        if ok { applied += 1 } else { errors.append(["id": id, "error": err ?? "unknown"]) }
+        if (i + 1) % 10 == 0 {
+            FileHandle.standardError.write(Data("  rendered \(i + 1)/\(ids.count)\n".utf8))
+        }
+    }
+    JSONOut.print([
+        "ok": true, "requested": ids.count, "applied": applied,
+        "failed": errors.count, "errors": Array(errors.prefix(20))
+    ])
 }
 
 func readIDs(_ path: String) -> [String] {
@@ -247,7 +277,7 @@ func mutate(action: String, name: String?, ids: [String]) {
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard let cmd = args.first else {
-    FileHandle.standardError.write(Data("usage: photokit-bridge count|enumerate|render|mutate|auth\n".utf8))
+    FileHandle.standardError.write(Data("usage: photokit-bridge count|enumerate|render|render-batch|mutate|auth\n".utf8))
     exit(1)
 }
 
@@ -302,6 +332,12 @@ case "mutate":
         exit(1)
     }
     mutate(action: action, name: opts["--name"], ids: readIDs(idsFile))
+case "render-batch":
+    guard let idsFile = opts["--ids-file"], let outDir = opts["--out-dir"] else {
+        FileHandle.standardError.write(Data("render-batch requires --ids-file and --out-dir\n".utf8))
+        exit(1)
+    }
+    renderBatch(ids: readIDs(idsFile), outDir: outDir, size: Int(opts["--size"] ?? "512") ?? 512)
 default:
     FileHandle.standardError.write(Data("unknown command: \(cmd)\n".utf8))
     exit(1)
