@@ -154,7 +154,14 @@ Then verify:
 ./.build/photokit-bridge auth
 ```
 
-Bridge commands: `count`, `enumerate`, `render`, `render-batch`, `mutate`, `auth`.
+For a stable permission identity, build the small app wrapper and run through it:
+
+```bash
+./build-app.sh
+open -W -a "$PWD/PhotoBuddy Bridge.app" --args count   # JSON at /tmp/photokit-bridge.out
+```
+
+Bridge commands: `count`, `enumerate`, `render`, `render-batch`, `mutate`, `auth`, `debug`.
 `render-batch --ids-file ids.txt --out-dir DIR --size 512` is the incremental
 path used by the private Vault engine to pull hidden previews from iCloud.
 

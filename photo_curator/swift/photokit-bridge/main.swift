@@ -273,11 +273,44 @@ func mutate(action: String, name: String?, ids: [String]) {
     JSONOut.print(["ok": true, "action": action, "applied": assets.count, "requested": ids.count])
 }
 
+func debugInfo(id: String?) {
+    var out: [String: Any] = [
+        "readWrite": authName(PHPhotoLibrary.authorizationStatus(for: .readWrite)),
+        "addOnly": authName(PHPhotoLibrary.authorizationStatus(for: .addOnly))
+    ]
+    let opts = fetchOptions(since: nil, until: nil)
+    let all = PHAsset.fetchAssets(with: opts)
+    var hidden = 0
+    all.enumerateObjects { a, _, _ in if a.isHidden { hidden += 1 } }
+    out["fetchAll"] = all.count
+    out["fetchAllHidden"] = hidden
+    out["fetchImages"] = PHAsset.fetchAssets(with: .image, options: opts).count
+    out["fetchVideos"] = PHAsset.fetchAssets(with: .video, options: opts).count
+
+    let predOpts = fetchOptions(since: nil, until: nil)
+    predOpts.predicate = NSPredicate(format: "isHidden == true")
+    out["predicateHidden"] = PHAsset.fetchAssets(with: predOpts).count
+
+    if let id {
+        let local = id.contains("/") ? id : "\(id)/L0/001"
+        let one = PHAsset.fetchAssets(withLocalIdentifiers: [local], options: nil)
+        out["lookup"] = one.count
+        out["lookupHidden"] = one.firstObject?.isHidden ?? false
+        var suffixes: [String: Int] = [:]
+        for s in ["000", "001", "002", "003", "010", "100"] {
+            let r = PHAsset.fetchAssets(withLocalIdentifiers: ["\(id)/L0/\(s)"], options: nil)
+            suffixes[s] = r.count
+        }
+        out["suffixes"] = suffixes
+    }
+    JSONOut.print(out)
+}
+
 // MARK: - main
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard let cmd = args.first else {
-    FileHandle.standardError.write(Data("usage: photokit-bridge count|enumerate|render|render-batch|mutate|auth\n".utf8))
+    FileHandle.standardError.write(Data("usage: photokit-bridge count|enumerate|render|render-batch|mutate|auth|debug\n".utf8))
     exit(1)
 }
 
@@ -338,6 +371,8 @@ case "render-batch":
         exit(1)
     }
     renderBatch(ids: readIDs(idsFile), outDir: outDir, size: Int(opts["--size"] ?? "512") ?? 512)
+case "debug":
+    debugInfo(id: opts["--id"])
 default:
     FileHandle.standardError.write(Data("unknown command: \(cmd)\n".utf8))
     exit(1)

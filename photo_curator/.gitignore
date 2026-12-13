@@ -5,3 +5,4 @@ report/
 outputs/
 swift/**/.build/
 .DS_Store
+*.app/
